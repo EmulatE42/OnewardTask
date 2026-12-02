@@ -212,9 +212,22 @@ With the advisory lock, B waits for A's commit (then sees the run and cancels it
 crash releases it automatically. Different threads are not blocked by each other.
 There must be a test for exactly this interleaving (§8).
 
-**Poison events.** If processing throws, roll back, then in a separate statement increment
-`attempts` and store `last_error`. After `MAX_EVENT_ATTEMPTS` (default 5) set `dead_at` and log it;
-a dead event is never retried and does not block the thread's other events.
+**Poison events.** The event's work runs inside `SAVEPOINT apply_event`. If it throws, roll back
+to the savepoint only and record the failure in the same transaction (the event row stays locked,
+so no other loop can claim it in between — recording after a full ROLLBACK lost increments).
+Failed events are retried with backoff (`retry_after`, 50 ms doubling, capped at 2 s). After
+`MAX_EVENT_ATTEMPTS` (default 5) set `dead_at` and log it; a dead event is never retried and does
+not block the thread's other events.
+**Exception: cancel events never die.** Dropping a cancel would break rule 4, so a cancel keeps
+retrying (logged as `[ALERT]` past the limit).
+
+**An acked cancel always wins (rule 4 holds from the moment the cancel is acked).** Processing is
+asynchronous, so there is a window between acking a cancel and applying it (longer if it is
+retrying). Closed by two checks against `inbox_events`, which holds the cancel from the ack on:
+- `approve`: refused if any cancel for the proposal's request is in the inbox (processed or not).
+  Even if a later approve is processed before the cancel, it cannot win.
+- outbox dispatcher: run-bound posts are held (`run_after` pushed) while an unprocessed cancel for
+  the run exists; when the cancel applies it deletes them, or — cancel too late — they go out.
 
 - **message**
   - If a cancel targeting this event already exists → insert run as `cancelled`, no jobs.
@@ -222,7 +235,14 @@ a dead event is never retried and does not block the thread's other events.
     - Inserted → enqueue `run_agent` + `post_message` ("Working on it…", bound to run).
     - Not inserted (thread busy) → enqueue `post_message` ("A request is already in progress…", run_id null).
 - **cancel** (`target_id` = request event id)
-  - Run `running` → `cancelled`. Run `proposed` with proposal `pending` → run `cancelled`, proposal `cancelled`.
+  - Run `running` → **`cancelling`** if its agent job is already claimed (a stream may be running),
+    else `cancelled` (pending agent job dropped). `cancelling` still occupies the thread
+    (`one_active_run_v2` covers `running` + `cancelling`) but counts as cancelled for posts and
+    approvals; the agent job moves it to `cancelled` only once the stream has ended (or lease-expiry
+    recovery does). Without this, the thread was freed while the old stream was still running and a
+    new request could start a second stream (rule 3) — found by the crash test under load.
+  - Early cancel (message processed after its cancel): the message posts the thread-level
+    "Request cancelled." confirmation, so every request gets an answer. Run `proposed` with proposal `pending` → run `cancelled`, proposal `cancelled`.
   - In the same transaction: `DELETE FROM jobs WHERE run_id=$1 AND kind='post_message' AND status='pending'`.
   - Proposal already approved → too late; reply "already approved" (decision to document).
   - Run not found yet → nothing to do; the message handler will see the cancel later (§3).
@@ -243,6 +263,13 @@ a dead event is never retried and does not block the thread's other events.
   `UPDATE runs SET status='proposed' WHERE id=$1 AND status='running' RETURNING id`.
   - 0 rows (cancelled meanwhile) → discard result, post nothing.
   - 1 row → insert proposal (`pending`), enqueue `post_message` with the proposal + approve/reject buttons.
+- **Self-fencing (rule 3):** the worker tracks when its lease was last confirmed (local monotonic
+  time taken *before* the claim/heartbeat was sent). If it cannot renew the lease for 80% of
+  `LEASE_MS` (DB unreachable, event-loop stall), it aborts the agent itself — before anyone can
+  reclaim the job, fail the run and start a new run in the thread. Requires
+  `HEARTBEAT_MS < 0.4 × LEASE_MS` and `CANCEL_POLL_MS < 0.2 × LEASE_MS` (checked at startup).
+- Inside the result transaction the run is updated first and the job completed (fenced) last —
+  lock order run → job.
 - **Crash during the run:** the job lease expires and the job is reclaimed. If `attempts > 1`, do
   not restart the agent: mark the run `failed` (conditional update) and post "Something went wrong,
   please ask again". Simple and safe; document as a decision.
@@ -266,6 +293,11 @@ user the right outcome (applied vs conflict), never to decide whether writing is
      → write did not land, retry (same `If-Match`) with backoff; otherwise → conflict.
 3. One transaction: update `writes.status` (conditional on `status='pending'`) + enqueue
    `post_message` ("Done ✅" / "Record changed since the proposal, not written").
+4. Retries exhausted (`MAX_WRITE_ATTEMPTS`): we only retry when the outcome is uncertain, so the
+   final status is **`unknown`** and the user is told "could not confirm whether it was applied;
+   written at most once; check the record" — never "nothing was changed".
+- `LEASE_MS > 2 × RECORDS_TIMEOUT_MS` (checked at startup): a write attempt (PUT + read-back) has
+  no heartbeat and must fit in the lease. Overrunning would still be safe (If-Match).
 - **Never retry a write without `If-Match: expected_version`.** That is the only form of retry allowed.
 - Crash mid-write → job reclaimed → same logic runs again → still at most one write.
 - **Known limitation (record in DECISIONS.md):** `last_write_key` only remembers the *latest*
@@ -290,8 +322,11 @@ user the right outcome (applied vs conflict), never to decide whether writing is
 - **HTTP timeout `CHAT_POST_TIMEOUT_MS` (default 2 s)** on the chat call, because a row lock and a
   pool connection are held for its duration. On timeout/error: roll back, then increment `attempts`
   / set `run_after` with backoff in a separate statement; after max attempts → `dead`.
-- Pool sizing: dispatcher concurrency must stay below the pg pool size so ingest always gets a
-  connection (rule 5).
+- Pool sizing: **ingest uses its own small pg pool** (`INGEST_POOL_SIZE`, fail-fast connection
+  timeout + statement timeout), so workers can never starve it (rule 5). The worker pool must be
+  at least inbox + outbox + write concurrency + 1 (checked at startup).
+- Post order within a thread is not guaranteed after a failed send: a retried post can be
+  overtaken by a later one (e.g. the proposal before "Working on it…"). Accepted; document.
 - Crash after sending but before commit → message may be sent twice (at-least-once posting).
   Send the job id as a message idempotency key; fake chat dedupes on it. Document as known behaviour.
 
@@ -346,7 +381,14 @@ separate processes from the service, so they survive service restarts.
 - `GET /_log` → every applied write with its key. **Primary evidence in tests:** every write maps
   to an approved proposal; no proposal has more than one write.
 
-### Scenarios (`fakes/scenarios/`)
+### Observability contract used by the fakes (black-box invariant checks)
+The scenario runner checks rules 1–5 **only from what the fakes observe**, never from our DB
+(`fakes/invariants.ts`). For that the service sends three things a real integration would carry anyway:
+- agent request includes `thread_id` → Fake Agent detects two concurrent streams in one thread (rule 3);
+- every chat post has `reply_to` = the request's event id (threaded reply) → posts map to requests (rule 4);
+- every Records write has `X-Change-Reference: <proposal_id>` (audit trail) → writes map to proposals (rules 1, 2).
+
+### Scenarios (`fakes/scenarios.ts`)
 `happy`, `duplicates`, `busy-thread`, `cancel-race`, `write-timeout`, `chaos` (all at once).
 All accept `--seed` for reproducibility and end by checking invariants → `PASS` / `FAIL`.
 
@@ -363,12 +405,17 @@ All accept `--seed` for reproducibility and end by checking invariants → `PASS
 | `DATABASE_URL` | `postgres://oneward:oneward@localhost:5433/oneward` |
 | `PORT` | `3000` |
 | `CHAT_URL` / `AGENT_URL` / `RECORDS_URL` | `http://localhost:4001` / `:4002` / `:4003` |
-| `WORKER_CONCURRENCY` | `4` |
+| `INBOX_CONCURRENCY` / `AGENT_CONCURRENCY` / `WRITE_CONCURRENCY` / `OUTBOX_CONCURRENCY` | `2` / `4` / `2` / `2` |
+| `POLL_MS` | `100` (idle sleep of a worker loop) |
+| `CANCEL_POLL_MS` | `500` (how often a streaming run checks for cancel) |
+| `AGENT_TIMEOUT_MS` | `60000` |
+| `MAX_WRITE_ATTEMPTS` / `MAX_POST_ATTEMPTS` | `10` / `10` |
 | `LEASE_MS` / `HEARTBEAT_MS` | `30000` / `LEASE_MS/3` |
 | `CHAT_POST_TIMEOUT_MS` | `2000` |
 | `RECORDS_TIMEOUT_MS` | `5000` |
 | `MAX_EVENT_ATTEMPTS` | `5` |
-| `PG_POOL_SIZE` | `10` (must exceed dispatcher + worker concurrency) |
+| `PG_POOL_SIZE` | `10` (worker pool) |
+| `INGEST_POOL_SIZE` | `4` (separate pool for `POST /events`) |
 
 ### Project setup
 The folder currently contains an **express-generator JavaScript skeleton** (`app.js`, `bin/`,
@@ -422,6 +469,14 @@ per-test assertions.
 - Crashed agent runs are failed, not restarted.
 - Stale proposal (record version changed) → write refused, thread told; no automatic re-proposal.
 - Chat posting is at-least-once (deduped by idempotency key); record writes are at-most-once.
+- Rule 4 is defined from the moment the cancel is **acked**: after that, no post of the run is
+  sent and its proposal cannot be approved. A post already in flight at that moment may still
+  arrive (unavoidable).
+- The "Request cancelled." confirmation is posted as a thread-level message (`run_id` null), not by
+  the cancelled run; nothing bound to the cancelled run is posted after the cancel commits.
+- Job fencing: `jobs.attempts` doubles as a lease token; completing a job is conditional on it, so a
+  worker that lost its lease cannot commit results (zombie protection).
+- Invalid events get 400 and are not stored (assumption: the chat does not retry 4xx).
 - No separate broker; Postgres table = queue + outbox.
 - Records API: correctness relies only on the version (`If-Match`); idempotency keys are an
   optional extra the brief does not promise.

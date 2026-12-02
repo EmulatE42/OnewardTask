@@ -6,7 +6,7 @@ import { createPool, migrate, type Db } from '../src/db/index.js';
 let db: Db;
 
 beforeAll(async () => {
-  db = createPool(process.env.DATABASE_URL!, 5);
+  db = createPool(process.env.DATABASE_URL!, { max: 5 });
   await migrate(db);
 });
 

@@ -10,8 +10,10 @@ CREATE TABLE IF NOT EXISTS inbox_events (
   processed_at timestamptz,
   attempts     int NOT NULL DEFAULT 0,     -- poison-event protection (§5.2)
   last_error   text,
-  dead_at      timestamptz
+  retry_after  timestamptz,                -- backoff after a failed attempt (§5.2)
+  dead_at      timestamptz                 -- never set for cancel events (rule 4)
 );
+ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS inbox_unprocessed ON inbox_events (received_at)
   WHERE processed_at IS NULL AND dead_at IS NULL;
 -- Early-cancel lookup (§3): "is there a cancel targeting this message?"
@@ -22,12 +24,18 @@ CREATE TABLE IF NOT EXISTS runs (
   thread_id        text NOT NULL,
   request_event_id text NOT NULL UNIQUE,
   request_text     text NOT NULL,
-  status           text NOT NULL CHECK (status IN ('running', 'proposed', 'cancelled', 'failed')),
+  -- cancelling = cancelled, but the agent stream may not have stopped yet (still occupies the thread)
+  status           text NOT NULL,
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now()
 );
--- Rule 3: at most one running run per thread, enforced by the DB.
-CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON runs (thread_id) WHERE status = 'running';
+ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_status_check;
+ALTER TABLE runs ADD CONSTRAINT runs_status_check
+  CHECK (status IN ('running', 'cancelling', 'proposed', 'cancelled', 'failed'));
+-- Rule 3: at most one active run per thread, enforced by the DB. 'cancelling' counts as active
+-- until its agent stream has really stopped.
+DROP INDEX IF EXISTS one_active_run; -- v1 covered only 'running'
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_run_v2 ON runs (thread_id) WHERE status IN ('running', 'cancelling');
 
 CREATE TABLE IF NOT EXISTS proposals (
   id               uuid PRIMARY KEY,
@@ -44,11 +52,15 @@ CREATE TABLE IF NOT EXISTS proposals (
 CREATE TABLE IF NOT EXISTS writes (
   id          uuid PRIMARY KEY,            -- sent as optional Idempotency-Key to Records API
   proposal_id uuid NOT NULL UNIQUE REFERENCES proposals(id),  -- rule 2: max one write per proposal
-  status      text NOT NULL CHECK (status IN ('pending', 'applied', 'conflict', 'failed')),
+  -- unknown = gave up without being able to tell whether the write landed (it is still at most once)
+  status      text NOT NULL,
   attempts    int  NOT NULL DEFAULT 0,
   last_error  text,
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE writes DROP CONSTRAINT IF EXISTS writes_status_check;
+ALTER TABLE writes ADD CONSTRAINT writes_status_check
+  CHECK (status IN ('pending', 'applied', 'conflict', 'failed', 'unknown'));
 
 CREATE TABLE IF NOT EXISTS jobs (
   id           bigserial PRIMARY KEY,
