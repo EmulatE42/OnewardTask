@@ -4,8 +4,21 @@ import pg from 'pg';
 export type Db = pg.Pool;
 export type Tx = pg.PoolClient;
 
-export function createPool(databaseUrl: string, max: number): Db {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max });
+export interface PoolOptions {
+  max: number;
+  /** Fail fast instead of queueing forever when the pool is exhausted. */
+  connectionTimeoutMillis?: number;
+  /** Server-side statement timeout for every query on this pool. */
+  statementTimeoutMs?: number;
+}
+
+export function createPool(databaseUrl: string, opts: PoolOptions): Db {
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    max: opts.max,
+    ...(opts.connectionTimeoutMillis !== undefined && { connectionTimeoutMillis: opts.connectionTimeoutMillis }),
+    ...(opts.statementTimeoutMs !== undefined && { statement_timeout: opts.statementTimeoutMs }),
+  });
   // An idle client erroring (e.g. DB restart) must not crash the process.
   pool.on('error', (err) => console.error('[db] idle client error', err.message));
   return pool;
@@ -42,4 +55,8 @@ export async function withTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> 
   } finally {
     client.release();
   }
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
