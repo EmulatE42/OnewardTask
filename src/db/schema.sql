@@ -1,4 +1,4 @@
--- Schema per PLAN.md §4. Idempotent: applied on every boot.
+-- Schema. Idempotent: applied on every boot.
 
 CREATE TABLE IF NOT EXISTS inbox_events (
   event_id     text PRIMARY KEY,           -- dedupe of at-least-once delivery (rules 2, 5)
@@ -8,15 +8,15 @@ CREATE TABLE IF NOT EXISTS inbox_events (
   payload      jsonb NOT NULL,
   received_at  timestamptz NOT NULL DEFAULT now(),
   processed_at timestamptz,
-  attempts     int NOT NULL DEFAULT 0,     -- poison-event protection (§5.2)
+  attempts     int NOT NULL DEFAULT 0,     -- poison-event protection
   last_error   text,
-  retry_after  timestamptz,                -- backoff after a failed attempt (§5.2)
+  retry_after  timestamptz,                -- backoff after a failed attempt
   dead_at      timestamptz                 -- never set for cancel events (rule 4)
 );
 ALTER TABLE inbox_events ADD COLUMN IF NOT EXISTS retry_after timestamptz;
 CREATE INDEX IF NOT EXISTS inbox_unprocessed ON inbox_events (received_at)
   WHERE processed_at IS NULL AND dead_at IS NULL;
--- Early-cancel lookup (§3): "is there a cancel targeting this message?"
+-- Early-cancel lookup: "is there a cancel targeting this message?"
 CREATE INDEX IF NOT EXISTS inbox_cancel_target ON inbox_events (target_id) WHERE type = 'cancel';
 
 CREATE TABLE IF NOT EXISTS runs (

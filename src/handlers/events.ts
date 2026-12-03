@@ -16,7 +16,7 @@ interface InboxRow {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * PLAN §5.2 — process one inbox event in ONE transaction:
+ * Process one inbox event in ONE transaction:
  * claim the row → take the per-thread advisory lock → apply the state change + enqueue jobs →
  * mark processed → commit. A crash anywhere before COMMIT leaves the event unprocessed and it is
  * simply processed again after restart (rule 6).
@@ -44,7 +44,7 @@ export async function processNextEvent(deps: WorkerDeps): Promise<boolean> {
       return false;
     }
 
-    // Serialize all events of this thread (PLAN §5.2). Without this, a concurrent message and
+    // Serialize all events of this thread. Without this, a concurrent message and
     // cancel can both miss each other's uncommitted writes and the cancel is lost. The two-key
     // form keeps this key space separate from the migration lock. Released at COMMIT/ROLLBACK,
     // including when the process dies.
@@ -123,7 +123,7 @@ async function applyEvent(tx: Tx, row: InboxRow, deps: WorkerDeps): Promise<void
 // ------------------------------------------------------------------ message
 
 async function handleMessage(tx: Tx, e: MessageEvent, deps: WorkerDeps): Promise<void> {
-  // Early cancel (PLAN §3): the cancel was processed before this message. The cancel row is
+  // Early cancel: the cancel was processed before this message. The cancel row is
   // in inbox_events from the moment it was acked, processed or not.
   const early = await tx.query(
     `SELECT 1 FROM inbox_events WHERE type = 'cancel' AND target_id = $1 AND thread_id = $2 LIMIT 1`,
@@ -178,7 +178,7 @@ interface RunRow {
 }
 
 async function handleCancel(tx: Tx, threadId: string, requestEventId: string): Promise<void> {
-  // Lock order everywhere: run row → (proposal row) → job rows. See PLAN §2 / §5.5.
+  // Lock order everywhere: run row → (proposal row) → job rows.
   const { rows } = await tx.query<RunRow>(
     `SELECT id, status FROM runs WHERE request_event_id = $1 AND thread_id = $2 FOR UPDATE`,
     [requestEventId, threadId],
@@ -208,7 +208,7 @@ async function handleCancel(tx: Tx, threadId: string, requestEventId: string): P
         text: 'Request cancelled. The proposal can no longer be approved.',
       });
     } else if (proposal?.status === 'approved') {
-      // Decision (PLAN §9): cancel after approval is too late — the write may already be in flight.
+      // Decision: cancel after approval is too late — the write may already be in flight.
       await enqueuePost(tx, null, {
         thread_id: threadId,
         reply_to: requestEventId,
@@ -314,7 +314,7 @@ async function handleApprove(tx: Tx, e: ApproveEvent): Promise<void> {
 }
 
 /** Is there a cancel for this request in the inbox (acked, processed or not)? */
-export async function hasAckedCancel(
+async function hasAckedCancel(
   q: { query: Tx['query'] },
   threadId: string,
   requestEventId: string,

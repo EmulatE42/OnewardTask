@@ -1,11 +1,11 @@
 import type { Db, Tx } from './db/index.js';
 
 /**
- * Job queue helpers (PLAN §5.6). The queue is the `jobs` table, so a state change and the
+ * Job queue helpers. The queue is the `jobs` table, so a state change and the
  * jobs it causes commit in one transaction (transactional outbox).
  *
  * Leasing applies to run_agent and write_record only. post_message is NEVER claimed here —
- * it stays 'pending' until sent and is handled by the outbox dispatcher (§5.5), because cancel
+ * it stays 'pending' until sent and is handled by the outbox dispatcher (handlers/outbox.ts), because cancel
  * deletes `WHERE status='pending'` and must not miss a message that is about to be sent.
  */
 

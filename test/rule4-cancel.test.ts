@@ -128,7 +128,7 @@ describe('rule 4 — cancel', () => {
     expect(s.records.log).toHaveLength(1);
   });
 
-  it('race (PLAN §5.2): cancel processed while its message is mid-transaction → the cancel is not lost', async () => {
+  it('race: cancel processed while its message is mid-transaction → the cancel is not lost', async () => {
     // Forces the interleaving that loses a cancel without the per-thread advisory lock: the
     // message transaction has checked "no cancel yet" and is about to insert the run when the
     // cancel is acked and picked up by the second inbox loop.
@@ -151,7 +151,7 @@ describe('rule 4 — cancel', () => {
     for (const c of s.agent.calls) expect(c.outcome).toBe('aborted');
   });
 
-  it('race (PLAN §5.5): cancel while the proposal post is in flight → sent before the cancel, nothing after', async () => {
+  it('race: cancel while the proposal post is in flight → sent before the cancel, nothing after', async () => {
     s = await startSystem();
     const t = s.thread();
     const m = s.message(t);

@@ -39,8 +39,8 @@ export async function migrate(db: Db): Promise<void> {
 
 /**
  * Runs `fn` inside one transaction. Commits if it resolves, rolls back if it throws.
- * Keep the body short: no network calls inside (PLAN §2), except the deliberate
- * post_message case (§5.5), which manages its own transaction.
+ * Keep the body short: no network calls inside, except the deliberate
+ * post_message case (handlers/outbox.ts), which manages its own transaction.
  */
 export async function withTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   const client = await db.connect();

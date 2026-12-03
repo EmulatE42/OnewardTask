@@ -3,7 +3,7 @@ import type { Db } from './db/index.js';
 import { ChatEventSchema } from './events.js';
 
 export interface AppDeps {
-  /** Dedicated ingest pool (PLAN §5.1) — never shared with workers. */
+  /** Dedicated ingest pool — never shared with workers. */
   db: Db;
 }
 
@@ -16,7 +16,7 @@ export function createApp({ db }: AppDeps): Express {
   app.use(express.json({ limit: '100kb' }));
 
   /**
-   * PLAN §5.1 — ingest. One INSERT, then ack. No other logic and no external calls here,
+   * Ingest. One INSERT, then ack. No other logic and no external calls here,
    * so the ack stays far below the 3 s limit (rule 5) even while agents are streaming.
    * - 200 only after the insert committed (ack = durably stored).
    * - Duplicate deliveries hit ON CONFLICT and are acked again (rule 2 starts here).

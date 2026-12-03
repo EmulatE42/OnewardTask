@@ -3,7 +3,7 @@ import express, { type Express } from 'express';
 import { between, seededRng, type Rng } from './util.js';
 
 /**
- * Fake Chat platform (PLAN §6), two halves:
+ * Fake Chat platform, two halves:
  *
  * Receiver — what the service posts back: POST /threads/:id/messages. Dedupes on message_id
  * (posting is at-least-once). Every post is stored with the time it arrived.

@@ -3,7 +3,7 @@ import { approve, cancel, createHarness, msg, reject, uid, waitFor, waitIdle, ty
 
 /**
  * End-to-end flows through ingest → inbox → jobs → outbox, with in-memory stubs for the
- * agent, Records API and chat. Rule-by-rule tests against the real fakes come later (PLAN §8).
+ * agent, Records API and chat. Rule-by-rule tests against the real fakes are in the rule*.test.ts files.
  */
 
 let h: Harness;

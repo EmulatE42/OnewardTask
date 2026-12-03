@@ -83,7 +83,7 @@ export function validateConfig(cfg: Config): void {
     throw new Error(`LEASE_MS (${cfg.leaseMs}) must exceed 2 × RECORDS_TIMEOUT_MS (${cfg.recordsTimeoutMs})`);
   }
   // Loops that can hold a connection at the same time: inbox (one tx each), outbox (holds a
-  // connection during the chat call, §5.5), write + agent loops (short txs + heartbeats).
+  // connection during the chat call, see handlers/outbox.ts), write + agent loops (short txs + heartbeats).
   const minPool = cfg.inboxConcurrency + cfg.outboxConcurrency + cfg.writeConcurrency + 1;
   if (cfg.pgPoolSize < minPool) {
     throw new Error(`PG_POOL_SIZE (${cfg.pgPoolSize}) must be at least ${minPool} for the configured concurrency`);

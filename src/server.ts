@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   const app = createApp({ db: ingestDb });
   const server = app.listen(cfg.port, () => console.log(`[service] listening on :${cfg.port}`));
 
-  // No separate recovery step: crashed work is reclaimed when its lease expires (PLAN §5.6),
+  // No separate recovery step: crashed work is reclaimed when its lease expires,
   // unprocessed inbox events are simply picked up, unsent posts are still 'pending'.
   const worker = startWorker({
     db: workerDb,

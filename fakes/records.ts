@@ -3,7 +3,7 @@ import express, { type Express, type Response } from 'express';
 import { between, seededRng } from './util.js';
 
 /**
- * Fake Records API — the system of record (PLAN §6).
+ * Fake Records API — the system of record.
  *
  * - Every record has a version. PUT requires If-Match (the expected version): mismatch → 409.
  * - Idempotency-Key is optional and can be switched off (`idempotencyKeys: false`) to prove the
@@ -38,7 +38,7 @@ interface StoredRecord {
   last_write_key: string | null;
 }
 
-export const DEFAULT_PEOPLE: Record<string, Record<string, unknown>> = {
+const DEFAULT_PEOPLE: Record<string, Record<string, unknown>> = {
   priya: { name: 'Priya', start_date: '2027-02-01' },
   alex: { name: 'Alex', start_date: '2027-01-15' },
   sam: { name: 'Sam', start_date: '2027-04-01' },

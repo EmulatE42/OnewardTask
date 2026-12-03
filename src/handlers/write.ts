@@ -19,7 +19,7 @@ type Final = 'applied' | 'conflict' | 'failed' | 'unknown';
 type Resolution = { final: Final; detail?: string } | { retry: string };
 
 /**
- * PLAN §5.4 — write an approved proposal to the Records API.
+ * Write an approved proposal to the Records API.
  *
  * Safety (rule 2) rests on If-Match alone: once our write is applied, the version has moved, so
  * every retry with `If-Match: expected_version` gets 409 and can never apply a second time.
@@ -101,7 +101,7 @@ async function readBack(deps: WorkerDeps, writeId: string, w: WriteRow, cause: s
     return { retry: cause };
   }
   // Version moved and it was not us → someone else changed the record since the proposal.
-  // Known limitation (PLAN §5.4): if our write landed and someone else wrote right after, we land
+  // Known limitation: if our write landed and someone else wrote right after, we land
   // here too and report "conflict" although our change was applied. Rules still hold.
   return { final: 'conflict' };
 }
