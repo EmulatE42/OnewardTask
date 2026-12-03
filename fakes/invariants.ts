@@ -30,7 +30,6 @@ export function checkInvariants(i: InvariantInput): InvariantReport {
   const v: string[] = [];
   const events = i.sent.map((s) => s.event);
   const acked = i.sent.filter((s) => s.ackedAt !== undefined);
-  const ackedAt = (id: string): number | undefined => i.sent.find((s) => s.event.event_id === id)?.ackedAt;
 
   const proposals = new Map<string, ReceivedPost>(); // proposal id → proposal post
   for (const p of i.posts) if (p.kind === 'proposal' && p.proposal) proposals.set(p.proposal.id, p);

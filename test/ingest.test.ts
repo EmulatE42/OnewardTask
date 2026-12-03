@@ -10,7 +10,7 @@ afterEach(async () => {
   await h.close();
 });
 
-describe('POST /events (PLAN §5.1)', () => {
+describe('POST /events', () => {
   it('stores a valid event and acks 200', async () => {
     const e = msg('t1');
     const res = await h.send(e);

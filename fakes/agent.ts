@@ -3,7 +3,7 @@ import express, { type Express } from 'express';
 import { between, seededRng } from './util.js';
 
 /**
- * Fake Agent (PLAN §6). POST /runs {run_id, thread_id, text} → NDJSON stream:
+ * Fake Agent. POST /runs {run_id, thread_id, text} → NDJSON stream:
  *   {"type":"chunk","text":"…"}  every chunkMs, for a random 5–30 s (configurable)
  *   {"type":"result","proposal":{record_id, change, expected_version}}   or
  *   {"type":"error","message":"…"}
@@ -45,7 +45,7 @@ export interface FakeAgent {
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const REQUEST_RE = /(?:move|change|set)\s+(\w+)'s\s+start\s+date\s+to\s+(\d{1,2})(?:st|nd|rd|th)?\s+(\w+)/i;
 
-export function parseRequest(text: string): { recordId: string; date: string } | null {
+function parseRequest(text: string): { recordId: string; date: string } | null {
   const m = REQUEST_RE.exec(text);
   if (!m) return null;
   const day = Number(m[2]);

@@ -10,7 +10,7 @@ interface PostJob {
 }
 
 /**
- * PLAN §5.5 — send one pending chat post.
+ * Send one pending chat post.
  *
  * The job row lock is deliberately held during the chat HTTP call: a concurrent cancel's
  * `DELETE … WHERE status='pending'` blocks until we commit. So each post of a run is either sent

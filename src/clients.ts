@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // ---------------------------------------------------------------- Agent
 
-export const AgentResultSchema = z.object({
+const AgentResultSchema = z.object({
   record_id: z.string().min(1),
   change: z.record(z.string(), z.unknown()),
   expected_version: z.number().int().nonnegative(),

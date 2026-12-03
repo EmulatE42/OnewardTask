@@ -3,11 +3,10 @@ import type { Config } from './config.js';
 import type { Db } from './db/index.js';
 
 /**
- * Injection points used only by tests to force specific interleavings (PLAN §10:
- * "when unsure about a race, explain the interleaving and add a test for it").
+ * Injection points used only by tests to force specific interleavings, so each race has a test.
  */
 export interface TestHooks {
-  /** Inside the message transaction, between the early-cancel check and the run insert (§5.2 race). */
+  /** Inside the message transaction, between the early-cancel check and the run insert (cancel-vs-message race). */
   afterCancelCheck?: (eventId: string) => Promise<void>;
   /** Before an inbox event is applied; throwing simulates a poison event. */
   beforeApplyEvent?: (eventId: string) => Promise<void>;

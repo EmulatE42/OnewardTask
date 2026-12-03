@@ -5,7 +5,7 @@ import type { WorkerDeps } from '../deps.js';
 import { completeJob, enqueuePost, heartbeat, LeaseLostError, type ClaimedJob } from '../jobs.js';
 
 /**
- * PLAN §5.3 — run the agent for one run.
+ * Run the agent for one run.
  *
  * The agent call (5–30 s) happens OUTSIDE any transaction. While it streams we:
  *  - heartbeat the lease (so a live run is not reclaimed),
@@ -19,8 +19,8 @@ export async function runAgentJob(deps: WorkerDeps, job: ClaimedJob, stopSignal:
 
   if (job.attempts > 1) {
     // The previous attempt's lease expired: its worker crashed mid-run (or was killed).
-    // Decision (PLAN §5.3): do not restart the agent — fail the run and tell the thread.
-    // Lock order run → job (PLAN §2): touch the run first, complete (fenced) the job last.
+    // Decision: do not restart the agent — fail the run and tell the thread.
+    // Lock order run → job: touch the run first, complete (fenced) the job last.
     // The dead worker's stream is gone with it, so a 'cancelling' run can now become 'cancelled'.
     await withTx(db, async (tx) => {
       await failRun(tx, runId, 'Something went wrong while working on this request. Please ask again.');
@@ -99,7 +99,7 @@ export async function runAgentJob(deps: WorkerDeps, job: ClaimedJob, stopSignal:
   if (leaseLost) return; // lease lost or self-fenced: the reclaiming worker fails the run; commit nothing
 
   try {
-    // Lock order run → job (PLAN §2): the run is updated first, the job completed last. The
+    // Lock order run → job: the run is updated first, the job completed last. The
     // fenced completeJob throws if the lease was lost meanwhile, rolling back the whole transaction.
     await withTx(db, async (tx) => {
       if (!cancel.signal.aborted) {
